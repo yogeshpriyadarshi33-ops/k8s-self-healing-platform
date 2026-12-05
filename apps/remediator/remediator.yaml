@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: remediator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: remediator-pod-restarter
+  namespace: demo
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: remediator-pod-restarter
+  namespace: demo
+subjects:
+  - kind: ServiceAccount
+    name: remediator
+    namespace: remediator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: remediator-pod-restarter
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: remediator
+  labels: { app: remediator }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: remediator }
+  template:
+    metadata:
+      labels: { app: remediator }
+    spec:
+      serviceAccountName: remediator
+      containers:
+        - name: remediator
+          image: remediator:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: GITHUB_REPO, value: yogeshpriyadarshi33-ops/k8s-self-healing-platform }
+            - { name: ALLOWED_NAMESPACES, value: demo }
+            - { name: COOLDOWN_SECONDS, value: "120" }
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef: { name: remediator-github, key: token, optional: true }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 192Mi }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            initialDelaySeconds: 10
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: remediator
+spec:
+  selector: { app: remediator }
+  ports: [{ port: 8080, targetPort: 8080 }]

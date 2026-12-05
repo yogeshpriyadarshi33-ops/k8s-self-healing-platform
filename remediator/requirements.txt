@@ -1,0 +1,4 @@
+flask==3.*
+gunicorn==23.*
+kubernetes==31.*
+requests==2.*
