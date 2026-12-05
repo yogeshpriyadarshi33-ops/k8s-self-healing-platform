@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: self-healing-rules
+spec:
+  groups:
+    - name: self-healing
+      rules:
+        - alert: PodRestartingTooOften
+          expr: increase(kube_pod_container_status_restarts_total{namespace="demo"}[3m]) >= 2
+          for: 30s
+          labels:
+            severity: critical
+            remediate: "true"
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} restarted 2+ times in 3 minutes"

@@ -29,6 +29,23 @@ spec:
               requests: { cpu: 100m, memory: 400Mi }
               limits: { memory: 1Gi }
         alertmanager:
+          config:
+            global: { resolve_timeout: 5m }
+            route:
+              receiver: "null"
+              group_by: ["alertname", "namespace", "pod"]
+              group_wait: 10s
+              group_interval: 30s
+              repeat_interval: 1h
+              routes:
+                - receiver: remediator
+                  matchers: ['remediate="true"']
+            receivers:
+              - name: "null"
+              - name: remediator
+                webhook_configs:
+                  - url: http://remediator.remediator.svc:8080/alerts
+                    send_resolved: true
           alertmanagerSpec:
             resources:
               requests: { cpu: 10m, memory: 32Mi }
