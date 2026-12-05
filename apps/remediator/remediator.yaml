@@ -43,7 +43,7 @@ spec:
       serviceAccountName: remediator
       containers:
         - name: remediator
-          image: remediator:0.1.0
+          image: ghcr.io/yogeshpriyadarshi33-ops/remediator:c0df848
           imagePullPolicy: IfNotPresent
           ports: [{ containerPort: 8080 }]
           env:
