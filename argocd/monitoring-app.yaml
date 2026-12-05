@@ -51,6 +51,7 @@ spec:
               requests: { cpu: 10m, memory: 32Mi }
               limits: { memory: 128Mi }
         grafana:
+          admin: { existingSecret: grafana-admin, userKey: admin-user, passwordKey: admin-password }
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { memory: 512Mi }
