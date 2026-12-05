@@ -1,0 +1,51 @@
+name: remediator-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "remediator/**"
+      - ".github/workflows/remediator-ci.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/remediator
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Set image tag (short commit SHA)
+        run: echo "TAG=$(echo $GITHUB_SHA | cut -c1-7)" >> $GITHUB_ENV
+
+      - name: Build image
+        run: docker build -t $IMAGE:$TAG remediator/
+
+      - name: Scan image with Trivy (fail on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ env.TAG }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Push image to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push $IMAGE:$TAG
+
+      - name: Update the deployment to the new image (GitOps)
+        run: |
+          sed -i "s|image: .*remediator:.*|image: $IMAGE:$TAG|" apps/remediator/remediator.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(remediator): deploy image $TAG [skip ci]"
+          git push
