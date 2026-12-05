@@ -13,6 +13,7 @@ spec:
       valuesObject:
         prometheusOperator:
           admissionWebhooks: { enabled: false }
+          tls: { enabled: false }
         kubeEtcd: { enabled: false }
         kubeControllerManager: { enabled: false }
         kubeScheduler: { enabled: false }
