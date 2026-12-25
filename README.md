@@ -1,52 +1,65 @@
 # Self-Healing Kubernetes Platform
 
-![remediator-ci](https://github.com/yogeshpriyadarshi33-ops/k8s-self-healing-platform/actions/workflows/remediator-ci.yaml/badge.svg)
+[![remediator-ci](https://github.com/yogeshpriyadarshi33-ops/k8s-self-healing-platform/actions/workflows/remediator-ci.yaml/badge.svg)](https://github.com/yogeshpriyadarshi33-ops/k8s-self-healing-platform/actions/workflows/remediator-ci.yaml)
 
-A local SRE platform that **detects failing pods, fixes them automatically, and records every incident as a GitHub Issue**, deployed entirely with GitOps.
+**A platform that repairs crashing pods and writes its own incident record.** Prometheus detects the failure, a Python service replaces the pod, and a GitHub Issue opens and closes with the incident.
+
+| Result | Measured |
+|---|---|
+| Bad pod replaced to incident closed | **About 2 minutes**, no manual steps |
+| Incident record | [Issue #1](https://github.com/yogeshpriyadarshi33-ops/k8s-self-healing-platform/issues/1), opened and closed automatically |
+| Deployment method | 100% GitOps with Argo CD |
+
+## The problem
+
+Kubernetes restarts a crashing container, but it retries the same pod, waits longer each time, and leaves no record. Someone still gets paged to find the pod, replace it and write up what happened. This platform does those steps itself.
 
 ## How it works
-~~~text
-Pod crash-loops -> Prometheus alert (PodRestartingTooOften) -> Alertmanager webhook
--> Python remediator restarts the pod + opens a GitHub Issue
--> alert resolves -> remediator comments and closes the Issue
-~~~
 
-## Stack
-| Layer | Tools |
+```mermaid
+flowchart TB
+    Pod[Pod keeps crashing] --> Prom[Prometheus alert<br/>PodRestartingTooOften]
+    Prom --> AM[Alertmanager<br/>only alerts marked remediate=true]
+    AM -->|webhook| Bot[Remediator<br/>Python, Flask]
+    Bot -->|delete the bad pod| New[Kubernetes starts a fresh pod]
+    Bot -->|open| Issue[GitHub Issue]
+    New --> OK[Alert resolves]
+    OK -->|comment and close| Issue
+```
+
+## Guardrails
+
+Automation that deletes pods needs limits:
+
+- It acts only in an allowed namespace (`demo`).
+- A cooldown per alert prevents restart storms.
+- `DRY_RUN=true` logs what it would do without doing it.
+- RBAC allows only get, list and delete on pods, in one namespace. The container runs as non-root.
+- The GitHub token is a Kubernetes Secret and is never stored in Git.
+
+## What is inside
+
+| Area | Implementation |
 |---|---|
-| Cluster | kind (Kubernetes v1.37) on WSL2 + Docker |
-| GitOps | Argo CD (apps declared in `argocd/`) |
+| Cluster | kind, Kubernetes v1.37, on WSL2 |
+| GitOps | Argo CD applications in [`argocd/`](argocd) |
 | Monitoring | kube-prometheus-stack: Prometheus, Alertmanager, Grafana |
-| Remediation | Python (Flask, Kubernetes client, GitHub REST API) |
-| Demo app | podinfo with liveness/readiness probes and resource limits |
+| Remediation | [Python service](remediator/app.py) using the Kubernetes and GitHub APIs |
+| CI | Build, Trivy scan (fails on fixable CRITICAL), push to GHCR, update the tag in Git |
+| Supply chain | Every GitHub Action pinned to a commit SHA |
 
-## Repository layout
-- `apps/podinfo/`: demo workload (Deployment + Service)
-- `apps/remediator/`: remediator Deployment, least-privilege RBAC, alert rule
-- `argocd/`: Argo CD Applications (podinfo, monitoring, remediator)
-- `remediator/`: remediator source code and Dockerfile
-- `cluster/`: kind cluster config (1 control-plane + 1 worker)
+## Problems I solved while building it
 
-## Remediator guardrails
-- Namespace allow-list (only acts in `demo`)
-- Per-alert cooldown to avoid restart storms
-- Dry-run mode (`DRY_RUN=true`)
-- Non-root container, RBAC limited to get/list/delete pods in one namespace
-- GitHub token stored as a Kubernetes Secret, never in Git
+| Symptom | Cause | Fix |
+|---|---|---|
+| Grafana kept restarting | Out of memory: the limit was too low | Raised the limit in Git |
+| Argo CD sync never finished | A Helm hook job for admission webhooks was stuck | Disabled the webhooks |
+| `ComparisonError` afterwards | Operator TLS depended on that same job | Disabled operator TLS |
+| Grafana password changed on every sync | Helm generated a new random secret each time | Used an existing Secret |
 
-## Demo result
-A pod was crashed 3 times. Within about 2 minutes the remediator deleted it (the Deployment recreated it) and opened Issue #1; about 2 minutes later the alert resolved and the Issue was closed automatically.
+## Limits
 
-## Incidents I debugged while building this
-1. **Grafana OOMKilled**: memory limit too low; raised it via Git.
-2. **Argo CD sync stuck on a Helm hook**: kube-prometheus-stack admission-webhook job; disabled the webhooks.
-3. **ComparisonError after that change**: operator TLS needed the certgen job; disabled operator TLS.
-4. **Grafana password changed on every sync**: Helm generates a random secret on each render fixed by loading credentials from an existingSecret.
+- It runs on one laptop with a demo workload.
+- Replacing a pod helps when the pod is in a bad state. It does not fix a bug in the code. That is what [SafeDeploy](https://github.com/yogeshpriyadarshi33-ops/safedeploy) is for: it stops bad releases before most users see them.
 
-## Roadmap
-- [x] GitHub Actions CI: build, Trivy scan, push to GHCR, GitOps image update
-- [x] Fixed Grafana credentials via existingSecret
-- [ ] Phase 2: the same platform on Azure AKS
-
-## CI/CD pipeline
-On every push that changes `remediator/`, GitHub Actions builds the image, scans it with Trivy (the build fails on any fixable CRITICAL vulnerability), pushes it to GHCR tagged with the commit SHA, and commits the new tag to `apps/remediator/remediator.yaml`. Argo CD then rolls it out. Every action is pinned to a full commit SHA, after the March 2026 trivy-action supply-chain compromise.
+Setup steps and full notes: [docs/PROJECT-NOTES.md](docs/PROJECT-NOTES.md)
